@@ -1,4 +1,5 @@
 import type { StoredObservation } from "../domain/observation.js";
+import { cosineSimilarity } from "../domain/retrieval.js";
 import type { StoredSession } from "../domain/types.js";
 
 /**
@@ -21,6 +22,16 @@ export interface SessionRepository {
     sessionId?: string;
     type?: string;
   }): Promise<StoredObservation[]>;
+  /**
+   * Vector search: nearest observations to a query embedding.
+   * Superseded memories are excluded. In Postgres this is one
+   * pgvector cosine query; in memory it is a linear scan.
+   */
+  searchByEmbedding(
+    queryEmbedding: number[],
+    filter: { projectName?: string; type?: string },
+    limit: number,
+  ): Promise<Array<{ observation: StoredObservation; similarity: number }>>;
 }
 
 export class InMemorySessionRepository implements SessionRepository {
@@ -69,5 +80,27 @@ export class InMemorySessionRepository implements SessionRepository {
         (!filter?.sessionId || observation.sessionId === filter.sessionId) &&
         (!filter?.type || observation.type === filter.type),
     );
+  }
+
+  async searchByEmbedding(
+    queryEmbedding: number[],
+    filter: { projectName?: string; type?: string },
+    limit: number,
+  ): Promise<Array<{ observation: StoredObservation; similarity: number }>> {
+    return this.observations
+      .filter(
+        (observation) =>
+          observation.embedding &&
+          !observation.supersededBy &&
+          (!filter.projectName ||
+            observation.projectName === filter.projectName) &&
+          (!filter.type || observation.type === filter.type),
+      )
+      .map((observation) => ({
+        observation,
+        similarity: cosineSimilarity(queryEmbedding, observation.embedding!),
+      }))
+      .sort((a, b) => b.similarity - a.similarity)
+      .slice(0, limit);
   }
 }
