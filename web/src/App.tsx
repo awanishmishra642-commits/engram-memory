@@ -36,6 +36,7 @@ export default function App() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [feedbackGiven, setFeedbackGiven] = useState<Record<string, boolean>>({});
 
   const refresh = useCallback(async () => {
     const [sessionList, observationList] = await Promise.all([
@@ -218,6 +219,33 @@ export default function App() {
                   </div>
                   <strong>{observation.title}</strong>
                   <p>{observation.summary}</p>
+                  <div className="feedback">
+                    <span className="muted">Was this useful?</span>
+                    <button
+                      className="ghost small"
+                      disabled={feedbackGiven[observation.id] !== undefined}
+                      onClick={() =>
+                        run(`fb-${observation.id}`, async () => {
+                          await api.feedback(observation.id, true);
+                          setFeedbackGiven((f) => ({ ...f, [observation.id]: true }));
+                        })
+                      }
+                    >
+                      {feedbackGiven[observation.id] === true ? "Marked useful" : "Useful"}
+                    </button>
+                    <button
+                      className="ghost small"
+                      disabled={feedbackGiven[observation.id] !== undefined}
+                      onClick={() =>
+                        run(`fb-${observation.id}`, async () => {
+                          await api.feedback(observation.id, false);
+                          setFeedbackGiven((f) => ({ ...f, [observation.id]: false }));
+                        })
+                      }
+                    >
+                      {feedbackGiven[observation.id] === false ? "Marked not useful" : "Not useful"}
+                    </button>
+                  </div>
                   {observation.tags.length > 0 && (
                     <div className="tags">
                       {observation.tags.map((tag) => (

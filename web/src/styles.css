@@ -111,3 +111,6 @@ footer { margin-top: 24px; font-size: 13px; }
   .grid { grid-template-columns: 1fr; }
   .hero h1 { font-size: 32px; }
 }
+
+.feedback { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-size: 13px; }
+button.small { padding: 5px 10px; font-size: 12.5px; }

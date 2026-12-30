@@ -1,6 +1,6 @@
 # Engram — Persistent Memory for Coding Agents
 
-> Status: **work in progress (Day 5).** Capture, LLM extraction, embeddings, semantic retrieval, context-pack injection, a React dashboard, an MCP server, and a CLI run and are tested; eval + deploy are next, built in the open branch by branch.
+> Status: **work in progress (Day 6).** Capture, LLM extraction, embeddings, semantic retrieval, context-pack injection, a React dashboard, an MCP server, a CLI, feedback ranking, stale-memory superseding, and a retrieval eval run and are tested; deploy is next, built in the open branch by branch.
 
 Coding agents lose context between sessions. Decisions get re-explained, debugging discoveries disappear, and stale information misleads the next session. Engram captures what happened in a coding session, extracts the parts worth remembering, and injects the relevant memories into the next session.
 
@@ -11,7 +11,7 @@ Coding agents lose context between sessions. Decisions get re-explained, debuggi
 3. **Extract** — an LLM (Groq, JSON mode, schema-validated output) turns the redacted transcript into structured observations: `fact`, `decision`, `debugging_note`, `tool_learning`, `project_context`. Near-duplicates are dropped; processing is idempotent and retryable. Without a Groq key, a labeled stub extractor keeps the loop runnable offline.
 4. **Store** — PostgreSQL + pgvector (HNSW cosine index): metadata and embeddings in one database, so retrieval filters by project/type/recency and ranks by similarity in a single query. Cross-session duplicates (cosine ≥ 0.92) are dropped; stale memories are superseded, not deleted.
 5. **Retrieve + inject** — semantic search (`POST /memories/search`) ranked by similarity + confidence + recency, and a context pack (`POST /context`) trimmed to a token budget, ready to inject into a new session.
-6. **Improve** *(next)* — useful/not-useful feedback adjusts ranking and flags stale entries.
+6. **Improve** — useful/not-useful feedback nudges ranking (negative weighs more), and stale memories are superseded by newer ones instead of deleted.
 7. **Integrate** — MCP server (stdio) so coding agents call `get_context`, `search_memory`, `save_memory`, and `capture_session` as tools, plus an `engram` CLI (`save / search / context / import / list`).
 
 ## Stack
@@ -80,3 +80,13 @@ npm run mcp   # stdio MCP server: get_context, search_memory, save_memory, captu
 Point any MCP client (Claude Code, Cursor, …) at `node dist/mcp.js` with
 `DATABASE_URL` / `GROQ_API_KEY` / `COHERE_API_KEY` in its env. Full config
 example in `docs/DAY5.md`. CLI: `npm run cli -- search --project stubly "double booking"`.
+
+## Eval
+
+```bash
+npm run eval   # stub lexical baseline; EVAL_REAL=1 with keys for real embeddings
+```
+
+Fixed set: 12 memories, 12 queries. Stub baseline (30 Dec 2026): Recall@1 0.833,
+Recall@5 0.917, MRR 0.854, duplicate-skip rate 1.0, secret redaction OK.
+Weak queries need synonym understanding the lexical stub lacks — see `docs/DAY6.md`.
