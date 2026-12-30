@@ -1,6 +1,8 @@
 # Engram — Persistent Memory for Coding Agents
 
-> Status: **work in progress (Day 7).** Capture, LLM extraction, embeddings, semantic retrieval, context-pack injection, a React dashboard, an MCP server, a CLI, feedback ranking, stale-memory superseding, and a retrieval eval run and are tested; deploy is packaged (Docker + Railway config, demo seed) and documented in `docs/DEPLOY.md`, built in the open branch by branch.
+> **Live demo:** https://engram-memory-production-a1e346cb.up.railway.app (seeded demo data, stub providers)
+
+Status: **work in progress (Day 7, deployed).** Capture, LLM extraction, embeddings, semantic retrieval, context-pack injection, a React dashboard, an MCP server, a CLI, feedback ranking, stale-memory superseding, and a retrieval eval run and are tested; deployed on Railway from the Docker image with demo seed, built in the open branch by branch.
 
 Coding agents lose context between sessions. Decisions get re-explained, debugging discoveries disappear, and stale information misleads the next session. Engram captures what happened in a coding session, extracts the parts worth remembering, and injects the relevant memories into the next session.
 
