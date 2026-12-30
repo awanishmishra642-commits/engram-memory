@@ -15,6 +15,15 @@ const TYPE_LABELS: Record<Observation["type"], string> = {
   project_context: "Context",
 };
 
+const PIPELINE = [
+  { step: "Capture", detail: "typed session events" },
+  { step: "Redact", detail: "secrets never stored" },
+  { step: "Extract", detail: "LLM observations" },
+  { step: "Embed", detail: "vector + metadata" },
+  { step: "Retrieve", detail: "ranked by relevance" },
+  { step: "Inject", detail: "token-budgeted pack" },
+];
+
 function timeAgo(iso: string): string {
   const minutes = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
   if (minutes < 1) return "just now";
@@ -22,6 +31,24 @@ function timeAgo(iso: string): string {
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}h ago`;
   return `${Math.floor(hours / 24)}d ago`;
+}
+
+function Logo() {
+  return (
+    <svg className="logo" viewBox="0 0 40 40" aria-hidden="true">
+      <defs>
+        <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#7c6cff" />
+          <stop offset="100%" stopColor="#22d3ee" />
+        </linearGradient>
+      </defs>
+      <rect x="2" y="2" width="36" height="36" rx="10" fill="url(#lg)" />
+      <circle cx="14" cy="14" r="3" fill="#0b0f1a" />
+      <circle cx="27" cy="17" r="2.4" fill="#0b0f1a" />
+      <circle cx="18" cy="27" r="2.4" fill="#0b0f1a" />
+      <path d="M14 14 L27 17 L18 27 Z" stroke="#0b0f1a" strokeWidth="1.8" fill="none" />
+    </svg>
+  );
 }
 
 export default function App() {
@@ -101,28 +128,75 @@ export default function App() {
   const processedCount = sessions.filter((s) => s.status === "processed").length;
   const redactions = sessions.reduce((sum, s) => sum + s.redactionCount, 0);
 
+  const stats = [
+    { value: sessions.length, label: "Sessions captured" },
+    { value: processedCount, label: "Sessions processed" },
+    { value: observations.length, label: "Memories stored" },
+    { value: redactions, label: "Secrets redacted" },
+  ];
+
   return (
     <div className="page">
+      <div className="glow glow-a" aria-hidden="true" />
+      <div className="glow glow-b" aria-hidden="true" />
+
+      <nav className="nav">
+        <div className="brand">
+          <Logo />
+          <span>Engram</span>
+        </div>
+        <div className="nav-links">
+          <a href="https://github.com/awanishmishra642-commits/engram-memory" target="_blank" rel="noreferrer">
+            GitHub
+          </a>
+          <span className="live-pill"><span className="dot" /> Live demo</span>
+        </div>
+      </nav>
+
       <header className="hero">
-        <div>
-          <h1>Engram</h1>
-          <p>Persistent memory for coding agents — capture, extract, retrieve, inject.</p>
+        <p className="eyebrow">Persistent memory for coding agents</p>
+        <h1>
+          Your agent forgets.
+          <br />
+          <span className="gradient-text">Engram remembers.</span>
+        </h1>
+        <p className="hero-sub">
+          Coding agents lose everything between sessions — decisions get
+          re-argued, debugging discoveries vanish. Engram captures each
+          session, extracts what matters, and injects it into the next one.
+        </p>
+        <div className="pipeline">
+          {PIPELINE.map((item, i) => (
+            <div className="pipe-step" key={item.step}>
+              <span className="pipe-num">{i + 1}</span>
+              <div>
+                <strong>{item.step}</strong>
+                <span>{item.detail}</span>
+              </div>
+              {i < PIPELINE.length - 1 && <span className="pipe-arrow">→</span>}
+            </div>
+          ))}
         </div>
         <div className="stats">
-          <div className="stat"><strong>{sessions.length}</strong><span>sessions</span></div>
-          <div className="stat"><strong>{processedCount}</strong><span>processed</span></div>
-          <div className="stat"><strong>{observations.length}</strong><span>memories</span></div>
-          <div className="stat"><strong>{redactions}</strong><span>secrets redacted</span></div>
+          {stats.map((stat) => (
+            <div className="stat" key={stat.label}>
+              <strong>{stat.value}</strong>
+              <span>{stat.label}</span>
+            </div>
+          ))}
         </div>
       </header>
 
       {error && <div className="error">{error}</div>}
 
       <main className="grid">
-        <section className="card">
+        <section className="card sessions-card">
           <div className="card-head">
-            <h2>Sessions</h2>
-            <button onClick={loadSample} disabled={busy !== null}>
+            <div>
+              <h2>Sessions</h2>
+              <p className="card-sub">Raw coding sessions, captured as typed events.</p>
+            </div>
+            <button className="primary" onClick={loadSample} disabled={busy !== null}>
               {busy === "sample" ? "Working…" : "Load sample session"}
             </button>
           </div>
@@ -135,10 +209,10 @@ export default function App() {
             <ul className="list">
               {sessions.map((session) => (
                 <li key={session.id} className="row">
-                  <div>
+                  <div className="row-main">
                     <strong>{session.projectName}</strong>
                     <span className="muted">
-                      {" "}· {session.eventCount} events · {timeAgo(session.createdAt)}
+                      {session.eventCount} events · {timeAgo(session.createdAt)}
                       {session.redactionCount > 0 &&
                         ` · ${session.redactionCount} secret(s) redacted`}
                     </span>
@@ -158,11 +232,27 @@ export default function App() {
               ))}
             </ul>
           )}
+
+          <div className="mcp-box">
+            <h3>Agents plug in over MCP</h3>
+            <code>get_context · search_memory · save_memory · capture_session · mark_feedback</code>
+            <p>
+              Claude Code, Cursor, or any MCP client gets persistent memory as
+              five tools — no copy-pasting context between sessions.
+            </p>
+          </div>
         </section>
 
-        <section className="card">
+        <section className="card memories-card">
           <div className="card-head">
-            <h2>{searchResults ? "Search results" : "Memories"}</h2>
+            <div>
+              <h2>{searchResults ? "Search results" : "Memories"}</h2>
+              <p className="card-sub">
+                {searchResults
+                  ? "Ranked by similarity, confidence, recency, and feedback."
+                  : "What Engram kept from past sessions."}
+              </p>
+            </div>
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
@@ -189,7 +279,7 @@ export default function App() {
               placeholder="project"
               aria-label="Project name"
             />
-            <button onClick={search} disabled={busy !== null}>
+            <button className="primary" onClick={search} disabled={busy !== null}>
               {busy === "search" ? "Searching…" : "Search"}
             </button>
             {searchResults && (
@@ -210,49 +300,57 @@ export default function App() {
                       {TYPE_LABELS[observation.type]}
                     </span>
                     <span className="muted">
-                      {observation.projectName} · {timeAgo(observation.createdAt)} ·
-                      confidence {Math.round(observation.confidence * 100)}%
+                      {observation.projectName} · {timeAgo(observation.createdAt)}
                       {observation.score !== undefined &&
                         ` · score ${observation.score.toFixed(2)}`}
                       {observation.provider === "stub" && " · stub"}
                     </span>
                   </div>
-                  <strong>{observation.title}</strong>
+                  <strong className="memory-title">{observation.title}</strong>
                   <p>{observation.summary}</p>
-                  <div className="feedback">
-                    <span className="muted">Was this useful?</span>
-                    <button
-                      className="ghost small"
-                      disabled={feedbackGiven[observation.id] !== undefined}
-                      onClick={() =>
-                        run(`fb-${observation.id}`, async () => {
-                          await api.feedback(observation.id, true);
-                          setFeedbackGiven((f) => ({ ...f, [observation.id]: true }));
-                        })
-                      }
-                    >
-                      {feedbackGiven[observation.id] === true ? "Marked useful" : "Useful"}
-                    </button>
-                    <button
-                      className="ghost small"
-                      disabled={feedbackGiven[observation.id] !== undefined}
-                      onClick={() =>
-                        run(`fb-${observation.id}`, async () => {
-                          await api.feedback(observation.id, false);
-                          setFeedbackGiven((f) => ({ ...f, [observation.id]: false }));
-                        })
-                      }
-                    >
-                      {feedbackGiven[observation.id] === false ? "Marked not useful" : "Not useful"}
-                    </button>
+                  <div className="confidence">
+                    <span>confidence</span>
+                    <div className="conf-bar">
+                      <div
+                        className="conf-fill"
+                        style={{ width: `${Math.round(observation.confidence * 100)}%` }}
+                      />
+                    </div>
+                    <span>{Math.round(observation.confidence * 100)}%</span>
                   </div>
-                  {observation.tags.length > 0 && (
+                  <div className="memory-foot">
                     <div className="tags">
                       {observation.tags.map((tag) => (
                         <span key={tag} className="tag">{tag}</span>
                       ))}
                     </div>
-                  )}
+                    <div className="feedback">
+                      <button
+                        className={`ghost small ${feedbackGiven[observation.id] === true ? "chosen" : ""}`}
+                        disabled={feedbackGiven[observation.id] !== undefined}
+                        onClick={() =>
+                          run(`fb-${observation.id}`, async () => {
+                            await api.feedback(observation.id, true);
+                            setFeedbackGiven((f) => ({ ...f, [observation.id]: true }));
+                          })
+                        }
+                      >
+                        {feedbackGiven[observation.id] === true ? "Marked useful" : "Useful"}
+                      </button>
+                      <button
+                        className={`ghost small ${feedbackGiven[observation.id] === false ? "chosen" : ""}`}
+                        disabled={feedbackGiven[observation.id] !== undefined}
+                        onClick={() =>
+                          run(`fb-${observation.id}`, async () => {
+                            await api.feedback(observation.id, false);
+                            setFeedbackGiven((f) => ({ ...f, [observation.id]: false }));
+                          })
+                        }
+                      >
+                        {feedbackGiven[observation.id] === false ? "Marked not useful" : "Not useful"}
+                      </button>
+                    </div>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -261,7 +359,13 @@ export default function App() {
 
         <section className="card wide">
           <div className="card-head">
-            <h2>Context pack for a new session</h2>
+            <div>
+              <h2>Context pack for a new session</h2>
+              <p className="card-sub">
+                Ranked memories, trimmed to a token budget, ready to inject
+                into an agent prompt.
+              </p>
+            </div>
             <div className="pack-controls">
               <label>
                 Token budget
@@ -274,7 +378,7 @@ export default function App() {
                   onChange={(e) => setTokenBudget(Number(e.target.value))}
                 />
               </label>
-              <button onClick={buildPack} disabled={busy !== null}>
+              <button className="primary" onClick={buildPack} disabled={busy !== null}>
                 {busy === "pack" ? "Building…" : "Build context pack"}
               </button>
               {pack && (
@@ -294,22 +398,31 @@ export default function App() {
             <>
               <p className="muted">
                 {pack.memoryIds.length} memories · ~{pack.estimatedTokens} /{" "}
-                {pack.tokenBudget} tokens — paste this into a new agent session.
+                {pack.tokenBudget} tokens
               </p>
-              <pre className="pack">{pack.context}</pre>
+              <div className="terminal">
+                <div className="terminal-bar">
+                  <span /><span /><span />
+                  <em>context-pack.md</em>
+                </div>
+                <pre className="pack">{pack.context}</pre>
+              </div>
             </>
           ) : (
             <p className="empty">
-              Uses the search query and project above. The pack is ranked,
-              trimmed to the token budget, and ready to inject into an agent prompt.
+              Uses the search query and project above. Try it — this is the
+              exact text a new agent session would start with.
             </p>
           )}
         </section>
       </main>
 
-      <footer className="muted">
-        Engram — work in progress. Stub providers are labeled; set GROQ_API_KEY /
-        COHERE_API_KEY / DATABASE_URL for the real pipeline.
+      <footer>
+        <span>Engram — built in the open, branch by branch.</span>
+        <span className="muted">
+          Demo runs labeled stub providers; set GROQ_API_KEY / COHERE_API_KEY /
+          DATABASE_URL for the real pipeline.
+        </span>
       </footer>
     </div>
   );
