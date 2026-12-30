@@ -1,15 +1,8 @@
 import cors from "cors";
 import express, { type Express } from "express";
-import {
-  dedupeObservations,
-  toStoredObservations,
-} from "./domain/observation.js";
-import { captureSession } from "./domain/session.js";
+import { z } from "zod";
+import { extractedObservationSchema } from "./domain/observation.js";
 import { sessionImportSchema } from "./domain/types.js";
-import {
-  buildContextPack,
-  rankObservations,
-} from "./domain/retrieval.js";
 import {
   EmbeddingError,
   StubEmbeddingProvider,
@@ -21,12 +14,14 @@ import {
   type ExtractionProvider,
 } from "./extraction/provider.js";
 import type { SessionRepository } from "./repositories/sessions.js";
+import { EngramService, stripEmbedding } from "./service.js";
 
 export function createApp(
   sessions: SessionRepository,
   extractor: ExtractionProvider = new StubExtractionProvider(),
   embedder: EmbeddingProvider = new StubEmbeddingProvider(),
 ): Express {
+  const service = new EngramService(sessions, extractor, embedder);
   const app = express();
   app.use(cors());
   app.use(express.json({ limit: "2mb" }));
@@ -52,82 +47,27 @@ export function createApp(
       });
       return;
     }
-
-    const session = await sessions.save(captureSession(parsed.data));
+    const session = await service.capture(parsed.data);
     res.status(201).json(session);
   });
 
   /**
-   * Extract observations from a captured session.
-   * Idempotent: processing an already-processed session returns the
-   * existing observations instead of paying for another LLM call or
-   * storing duplicates. On extraction failure the session stays
-   * "captured" so it can be retried.
+   * Extract observations from a captured session. Idempotent; on
+   * extraction failure the session stays "captured" for retry.
    */
   app.post("/sessions/:id/process", async (req, res) => {
-    const session = await sessions.getById(req.params.id);
-    if (!session) {
-      res.status(404).json({ error: "session_not_found" });
-      return;
-    }
-
-    if (session.status === "processed") {
-      const observations = await sessions.listObservations({
-        sessionId: session.id,
-      });
-      res.json({
-        session,
-        observations: observations.map(({ embedding: _e, ...rest }) => rest),
-        alreadyProcessed: true,
-      });
-      return;
-    }
-
     try {
-      const extracted = await extractor.extract({
-        projectName: session.projectName,
-        transcript: session.transcript,
-        events: session.events,
-      });
-      const { kept, dropped } = dedupeObservations(extracted);
-      const stored = toStoredObservations(
-        kept,
-        session.id,
-        session.projectName,
-        extractor.name,
-      );
-      // Embed each observation so it can be retrieved semantically.
-      const vectors = await embedder.embedDocuments(
-        stored.map(
-          (o) => `${o.title}. ${o.summary} ${o.tags.join(" ")}`,
-        ),
-      );
-      stored.forEach((observation, i) => {
-        observation.embedding = vectors[i];
-      });
-      // Cross-session dedupe: if a near-identical memory already
-      // exists for this project, keep the original and skip the copy.
-      const fresh = [];
-      let crossSessionDuplicates = 0;
-      for (const observation of stored) {
-        const [nearest] = await sessions.searchByEmbedding(
-          observation.embedding!,
-          { projectName: session.projectName, type: observation.type },
-          1,
-        );
-        if (nearest && nearest.similarity >= 0.92) {
-          crossSessionDuplicates += 1;
-        } else {
-          fresh.push(observation);
-        }
+      const result = await service.processSession(req.params.id);
+      if ("error" in result) {
+        res.status(404).json({ error: result.error });
+        return;
       }
-      const observations = await sessions.saveObservations(fresh);
-      const updated = await sessions.markProcessed(session.id);
       res.json({
-        session: updated,
-        observations: observations.map(({ embedding: _e, ...rest }) => rest),
-        duplicatesDropped: dropped,
-        crossSessionDuplicates,
+        session: result.session,
+        observations: result.observations.map(stripEmbedding),
+        alreadyProcessed: result.alreadyProcessed,
+        duplicatesDropped: result.duplicatesDropped,
+        crossSessionDuplicates: result.crossSessionDuplicates,
         provider: extractor.name,
         embeddingProvider: embedder.name,
       });
@@ -169,59 +109,61 @@ export function createApp(
       projectName: typeof project === "string" ? project : undefined,
       type: typeof type === "string" ? type : undefined,
     });
-    res.json(observations.map(({ embedding: _e, ...rest }) => rest));
+    res.json(observations.map(stripEmbedding));
   });
 
-  const searchSchema = {
-    parse(body: unknown) {
-      const b = (body ?? {}) as Record<string, unknown>;
-      return {
-        query: typeof b.query === "string" ? b.query : "",
-        projectName:
-          typeof b.projectName === "string" ? b.projectName : undefined,
-        type: typeof b.type === "string" ? b.type : undefined,
-        limit:
-          typeof b.limit === "number"
-            ? Math.min(Math.max(Math.trunc(b.limit), 1), 50)
-            : 10,
-        tokenBudget:
-          typeof b.tokenBudget === "number"
-            ? Math.min(Math.max(Math.trunc(b.tokenBudget), 100), 8000)
-            : 800,
-      };
-    },
-  };
+  /** Save one memory directly (used by the CLI; MCP calls the service). */
+  const saveMemorySchema = z.object({
+    projectName: z.string().min(1).max(120),
+    observation: extractedObservationSchema,
+  });
+  app.post("/memories", async (req, res) => {
+    const parsed = saveMemorySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "invalid_memory" });
+      return;
+    }
+    try {
+      const result = await service.saveMemory(parsed.data);
+      res.status(result.saved ? 201 : 200).json({
+        saved: result.saved,
+        observation: result.observation
+          ? stripEmbedding(result.observation)
+          : undefined,
+        duplicateOf: result.duplicateOf,
+      });
+    } catch (error) {
+      if (error instanceof EmbeddingError) {
+        res.status(502).json({ error: "embedding_failed", message: error.message });
+        return;
+      }
+      throw error;
+    }
+  });
 
-  async function retrieve(body: unknown) {
-    const { query, projectName, type, limit, tokenBudget } =
-      searchSchema.parse(body);
-    if (!query.trim()) return { error: "query_required" as const };
-    const queryEmbedding = await embedder.embedQuery(query);
-    // Fetch extra candidates, then re-rank with confidence + recency.
-    const candidates = await sessions.searchByEmbedding(
-      queryEmbedding,
-      { projectName, type },
-      limit * 3,
-    );
-    const ranked = rankObservations(candidates)
-      .filter((entry) => entry.similarity > 0.05)
-      .slice(0, limit);
-    return { ranked, projectName, tokenBudget };
-  }
+  const searchBodySchema = z.object({
+    query: z.string().min(1),
+    projectName: z.string().optional(),
+    type: z.string().optional(),
+    limit: z.number().optional(),
+    tokenBudget: z.number().optional(),
+  });
 
   /** Semantic search over stored memories. */
   app.post("/memories/search", async (req, res) => {
+    const parsed = searchBodySchema.safeParse(req.body);
+    if (!parsed.success || !parsed.data.query.trim()) {
+      res.status(400).json({ error: "query_required" });
+      return;
+    }
     try {
-      const result = await retrieve(req.body);
-      if ("error" in result) {
-        res.status(400).json({ error: result.error });
-        return;
-      }
+      const ranked = await service.search(parsed.data);
       res.json(
-        result.ranked.map(({ observation, similarity, score }) => {
-          const { embedding: _e, ...rest } = observation;
-          return { ...rest, similarity, score };
-        }),
+        ranked.map(({ observation, similarity, score }) => ({
+          ...stripEmbedding(observation),
+          similarity,
+          score,
+        })),
       );
     } catch (error) {
       if (error instanceof EmbeddingError) {
@@ -233,22 +175,17 @@ export function createApp(
   });
 
   /**
-   * Context pack for a new session: the ranked memories rendered as
-   * compact markdown within a token budget, ready to inject into an
-   * agent's prompt.
+   * Context pack for a new session: ranked memories as compact
+   * markdown within a token budget, ready to inject into a prompt.
    */
   app.post("/context", async (req, res) => {
+    const parsed = searchBodySchema.safeParse(req.body);
+    if (!parsed.success || !parsed.data.query.trim()) {
+      res.status(400).json({ error: "query_required" });
+      return;
+    }
     try {
-      const result = await retrieve(req.body);
-      if ("error" in result) {
-        res.status(400).json({ error: result.error });
-        return;
-      }
-      const pack = buildContextPack(
-        result.ranked,
-        result.projectName ?? "all projects",
-        result.tokenBudget,
-      );
+      const pack = await service.contextPack(parsed.data);
       res.json({
         context: pack.text,
         estimatedTokens: pack.estimatedTokens,
