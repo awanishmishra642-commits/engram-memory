@@ -1,6 +1,6 @@
 # Engram — Persistent Memory for Coding Agents
 
-> Status: **work in progress (Day 3).** Capture, LLM extraction, embeddings, semantic retrieval, and context-pack injection run and are tested; the dashboard and MCP server are being built in the open, branch by branch.
+> Status: **work in progress (Day 4).** Capture, LLM extraction, embeddings, semantic retrieval, context-pack injection, and a React dashboard run and are tested; the MCP server is being built in the open, branch by branch.
 
 Coding agents lose context between sessions. Decisions get re-explained, debugging discoveries disappear, and stale information misleads the next session. Engram captures what happened in a coding session, extracts the parts worth remembering, and injects the relevant memories into the next session.
 
@@ -16,15 +16,17 @@ Coding agents lose context between sessions. Decisions get re-explained, debuggi
 
 ## Stack
 
-TypeScript · Node.js · Express · PostgreSQL + pgvector · Prisma · Zod · Vitest
+TypeScript · Node.js · Express · React + Vite · PostgreSQL + pgvector · Prisma · Zod · Vitest
 LLM extraction via Groq and embeddings via Cohere (behind provider interfaces, keys via `.env` only — see `.env.example`).
 
 ## Run it
 
 ```bash
 npm install
-npm test          # redaction + session capture tests
+npm test          # full test suite
 npm run dev       # API on http://localhost:4000
+cd web && npm install && cd ..
+npm run dev:web   # dashboard on http://localhost:5173
 
 # capture the sample session (note the fake key — it gets redacted)
 curl -X POST localhost:4000/sessions/import \
@@ -46,7 +48,7 @@ curl -X POST localhost:4000/context -H 'content-type: application/json' \
 
 Database: `docker compose up -d` starts PostgreSQL 16 with pgvector; apply `prisma/migrations/` and set `DATABASE_URL` to use it (schema in `prisma/schema.prisma`). Without it, the server runs on in-memory storage with stub providers — the full loop still works offline.
 
-## API (Day 3)
+## API (Day 4)
 
 | Route | What it does |
 | --- | --- |
