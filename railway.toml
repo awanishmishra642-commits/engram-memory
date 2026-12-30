@@ -1,0 +1,17 @@
+# Railway deploy config. Create a Railway project from this GitHub
+# repo; Railway detects the Dockerfile and builds it.
+# Optional env vars (set in Railway dashboard, never in git):
+#   SEED_DEMO=1          load demo memories on boot (recruiter demo)
+#   GROQ_API_KEY=...     real LLM extraction (stub otherwise)
+#   COHERE_API_KEY=...   real embeddings (stub otherwise)
+#   DATABASE_URL=...     Postgres+pgvector persistence (in-memory otherwise)
+
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+healthcheckPath = "/health"
+healthcheckTimeout = 60
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3

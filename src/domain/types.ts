@@ -22,7 +22,7 @@ export const sessionEventSchema = z.object({
 
 export const sessionImportSchema = z.object({
   projectName: z.string().min(1).max(120),
-  source: z.enum(["import", "cli", "mcp", "git"]).default("import"),
+  source: z.enum(["import", "cli", "mcp", "git", "demo-seed"]).default("import"),
   events: z.array(sessionEventSchema).min(1).max(500),
 });
 
