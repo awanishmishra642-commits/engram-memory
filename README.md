@@ -1,6 +1,6 @@
 # Engram — Persistent Memory for Coding Agents
 
-> Status: **work in progress (Day 4).** Capture, LLM extraction, embeddings, semantic retrieval, context-pack injection, and a React dashboard run and are tested; the MCP server is being built in the open, branch by branch.
+> Status: **work in progress (Day 5).** Capture, LLM extraction, embeddings, semantic retrieval, context-pack injection, a React dashboard, an MCP server, and a CLI run and are tested; eval + deploy are next, built in the open branch by branch.
 
 Coding agents lose context between sessions. Decisions get re-explained, debugging discoveries disappear, and stale information misleads the next session. Engram captures what happened in a coding session, extracts the parts worth remembering, and injects the relevant memories into the next session.
 
@@ -11,8 +11,8 @@ Coding agents lose context between sessions. Decisions get re-explained, debuggi
 3. **Extract** — an LLM (Groq, JSON mode, schema-validated output) turns the redacted transcript into structured observations: `fact`, `decision`, `debugging_note`, `tool_learning`, `project_context`. Near-duplicates are dropped; processing is idempotent and retryable. Without a Groq key, a labeled stub extractor keeps the loop runnable offline.
 4. **Store** — PostgreSQL + pgvector (HNSW cosine index): metadata and embeddings in one database, so retrieval filters by project/type/recency and ranks by similarity in a single query. Cross-session duplicates (cosine ≥ 0.92) are dropped; stale memories are superseded, not deleted.
 5. **Retrieve + inject** — semantic search (`POST /memories/search`) ranked by similarity + confidence + recency, and a context pack (`POST /context`) trimmed to a token budget, ready to inject into a new session.
-6. **Improve** *(planned)* — useful/not-useful feedback adjusts ranking and flags stale entries.
-7. **Integrate** *(planned)* — MCP server + CLI so coding agents can call `save_memory`, `search_memory`, and `get_context` directly.
+6. **Improve** *(next)* — useful/not-useful feedback adjusts ranking and flags stale entries.
+7. **Integrate** — MCP server (stdio) so coding agents call `get_context`, `search_memory`, `save_memory`, and `capture_session` as tools, plus an `engram` CLI (`save / search / context / import / list`).
 
 ## Stack
 
@@ -48,7 +48,7 @@ curl -X POST localhost:4000/context -H 'content-type: application/json' \
 
 Database: `docker compose up -d` starts PostgreSQL 16 with pgvector; apply `prisma/migrations/` and set `DATABASE_URL` to use it (schema in `prisma/schema.prisma`). Without it, the server runs on in-memory storage with stub providers — the full loop still works offline.
 
-## API (Day 4)
+## API (Day 5)
 
 | Route | What it does |
 | --- | --- |
@@ -60,6 +60,7 @@ Database: `docker compose up -d` starts PostgreSQL 16 with pgvector; apply `pris
 | `GET /observations?project=&type=` | Stored observations, optionally filtered |
 | `POST /memories/search` | Semantic search ranked by similarity + confidence + recency |
 | `POST /context` | Context pack (markdown) for a new session, within a token budget |
+| `POST /memories` | Save one memory directly (redacted, embedded, deduped) |
 
 ## Design decisions so far
 
@@ -68,3 +69,14 @@ Database: `docker compose up -d` starts PostgreSQL 16 with pgvector; apply `pris
 - **Repository interface**: Day 1 uses an in-memory store so the capture loop is testable with zero setup; Prisma/Postgres replaces it without touching routes or domain code.
 - **Embedding dimension pinned in the schema** (384, Cohere embed-english-light-v3.0): switching embedding models means re-embedding everything, so it is treated as a migration. Documents and queries use different Cohere input types (`search_document` vs `search_query`).
 - **Schema-validated LLM output**: extraction results that fail the observation schema are rejected, never stored. The transcript is treated as data, not instructions (prompt-injection guard).
+
+## MCP server
+
+```bash
+npm run build
+npm run mcp   # stdio MCP server: get_context, search_memory, save_memory, capture_session
+```
+
+Point any MCP client (Claude Code, Cursor, …) at `node dist/mcp.js` with
+`DATABASE_URL` / `GROQ_API_KEY` / `COHERE_API_KEY` in its env. Full config
+example in `docs/DAY5.md`. CLI: `npm run cli -- search --project stubly "double booking"`.
