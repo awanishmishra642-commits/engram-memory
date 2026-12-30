@@ -116,6 +116,7 @@ export function createApp(
   const saveMemorySchema = z.object({
     projectName: z.string().min(1).max(120),
     observation: extractedObservationSchema,
+    supersedesId: z.string().optional(),
   });
   app.post("/memories", async (req, res) => {
     const parsed = saveMemorySchema.safeParse(req.body);
@@ -139,6 +140,21 @@ export function createApp(
       }
       throw error;
     }
+  });
+
+  /** Useful/not-useful feedback — nudges future ranking. */
+  app.post("/observations/:id/feedback", async (req, res) => {
+    const useful = (req.body as { useful?: unknown })?.useful;
+    if (typeof useful !== "boolean") {
+      res.status(400).json({ error: "useful_boolean_required" });
+      return;
+    }
+    const result = await service.feedback(req.params.id, useful);
+    if (!result.ok) {
+      res.status(404).json({ error: "observation_not_found" });
+      return;
+    }
+    res.json({ ok: true });
   });
 
   const searchBodySchema = z.object({

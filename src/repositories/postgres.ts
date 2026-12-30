@@ -229,4 +229,48 @@ export class PostgresSessionRepository implements SessionRepository {
       similarity: row.similarity ?? 0,
     }));
   }
+  async getObservation(id: string): Promise<StoredObservation | undefined> {
+    const { rows } = await this.pool.query(
+      `${OBSERVATION_SELECT} WHERE o.id = $1`,
+      [id],
+    );
+    return rows[0] ? mapObservationRow(rows[0]) : undefined;
+  }
+
+  async markSuperseded(id: string, supersededBy: string): Promise<boolean> {
+    const { rowCount } = await this.pool.query(
+      `UPDATE observations SET superseded_by = $2 WHERE id = $1`,
+      [id, supersededBy],
+    );
+    return (rowCount ?? 0) > 0;
+  }
+
+  async saveFeedback(observationId: string, useful: boolean): Promise<boolean> {
+    const exists = await this.getObservation(observationId);
+    if (!exists) return false;
+    await this.pool.query(
+      `INSERT INTO feedback (observation_id, useful) VALUES ($1, $2)`,
+      [observationId, useful],
+    );
+    return true;
+  }
+
+  async feedbackCounts(): Promise<
+    Map<string, { useful: number; notUseful: number }>
+  > {
+    const { rows } = await this.pool.query(
+      `SELECT observation_id,
+              COUNT(*) FILTER (WHERE useful) AS useful,
+              COUNT(*) FILTER (WHERE NOT useful) AS not_useful
+       FROM feedback GROUP BY observation_id`,
+    );
+    const counts = new Map<string, { useful: number; notUseful: number }>();
+    for (const row of rows) {
+      counts.set(row.observation_id, {
+        useful: Number(row.useful),
+        notUseful: Number(row.not_useful),
+      });
+    }
+    return counts;
+  }
 }

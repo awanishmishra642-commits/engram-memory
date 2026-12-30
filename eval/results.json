@@ -1,0 +1,36 @@
+{
+  "ranAt": "2026-12-30T08:39:25.957Z",
+  "mode": "stub-lexical-baseline",
+  "memoriesSaved": 12,
+  "queries": 12,
+  "recallAt1": 0.833,
+  "recallAt3": 0.833,
+  "recallAt5": 0.917,
+  "mrr": 0.854,
+  "duplicateSkipRate": 1,
+  "redactionOk": true,
+  "failures": [
+    {
+      "query": "what embedding model and dimension do we use?",
+      "expected": "384",
+      "got": [
+        "January launch deadline",
+        "Redis cache stampede on expiry",
+        "Groq for extraction speed",
+        "pgvector cosine operator",
+        "Partial unique index stops double booking"
+      ]
+    },
+    {
+      "query": "which LLM extracts memories from sessions?",
+      "expected": "Groq",
+      "got": [
+        "Session cookies instead of JWT",
+        "Railway hosts production",
+        "January launch deadline",
+        "Groq for extraction speed",
+        "Embeddings are 384 dimensional"
+      ]
+    }
+  ]
+}

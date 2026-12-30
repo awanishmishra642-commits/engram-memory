@@ -34,6 +34,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export function rankObservations(
   candidates: Array<{ observation: StoredObservation; similarity: number }>,
   now: Date = new Date(),
+  feedback: Map<string, { useful: number; notUseful: number }> = new Map(),
 ): ScoredObservation[] {
   return candidates
     .map(({ observation, similarity }) => {
@@ -42,8 +43,18 @@ export function rankObservations(
         (now.getTime() - new Date(observation.createdAt).getTime()) / DAY_MS,
       );
       const recency = Math.pow(0.5, ageDays / 30);
+      // Feedback nudges ranking: each "useful" +0.05 (cap +0.15),
+      // each "not useful" -0.10 (cap -0.30). Negative feedback weighs
+      // more because a wrong memory actively misleads the next session.
+      const counts = feedback.get(observation.id) ?? { useful: 0, notUseful: 0 };
+      const feedbackBoost =
+        Math.min(counts.useful * 0.05, 0.15) -
+        Math.min(counts.notUseful * 0.1, 0.3);
       const score =
-        0.75 * similarity + 0.15 * observation.confidence + 0.1 * recency;
+        0.75 * similarity +
+        0.15 * observation.confidence +
+        0.1 * recency +
+        feedbackBoost;
       return { observation, similarity, score };
     })
     .sort((a, b) => b.score - a.score);

@@ -86,6 +86,8 @@ export class EngramService {
   async saveMemory(input: {
     projectName: string;
     observation: ExtractedObservation;
+    /** When set, the named older memory is marked superseded by this one. */
+    supersedesId?: string;
   }): Promise<{ saved: boolean; observation?: StoredObservation; duplicateOf?: string }> {
     const { redactSecrets } = await import("./domain/redact.js");
     const observation: ExtractedObservation = {
@@ -108,6 +110,9 @@ export class EngramService {
     }
     const [saved] = await this.repository.saveObservations(stored.fresh);
     await this.repository.markProcessed(session.id);
+    if (input.supersedesId) {
+      await this.repository.markSuperseded(input.supersedesId, saved.id);
+    }
     return { saved: true, observation: saved };
   }
 
@@ -153,9 +158,18 @@ export class EngramService {
       { projectName: input.projectName, type: input.type },
       limit * 3,
     );
-    return rankObservations(candidates)
+    const feedback = await this.repository.feedbackCounts();
+    return rankObservations(candidates, new Date(), feedback)
       .filter((entry) => entry.similarity > 0.05)
       .slice(0, limit);
+  }
+
+  /** Record useful/not-useful feedback; it nudges future ranking. */
+  async feedback(
+    observationId: string,
+    useful: boolean,
+  ): Promise<{ ok: boolean }> {
+    return { ok: await this.repository.saveFeedback(observationId, useful) };
   }
 
   async contextPack(input: {

@@ -64,6 +64,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ query, projectName: projectName || undefined }),
     }),
+  feedback: (id: string, useful: boolean) =>
+    request<{ ok: boolean }>(`/observations/${id}/feedback`, {
+      method: "POST",
+      body: JSON.stringify({ useful }),
+    }),
   contextPack: (query: string, projectName: string, tokenBudget: number) =>
     request<ContextPack>("/context", {
       method: "POST",

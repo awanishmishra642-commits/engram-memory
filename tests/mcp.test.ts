@@ -30,12 +30,13 @@ function textOf(result: unknown): string {
 }
 
 describe("MCP server", () => {
-  it("exposes the four memory tools", async () => {
+  it("exposes the five memory tools", async () => {
     const client = await connectClient();
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       "capture_session",
       "get_context",
+      "mark_feedback",
       "save_memory",
       "search_memory",
     ]);

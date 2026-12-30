@@ -32,11 +32,20 @@ export interface SessionRepository {
     filter: { projectName?: string; type?: string },
     limit: number,
   ): Promise<Array<{ observation: StoredObservation; similarity: number }>>;
+  getObservation(id: string): Promise<StoredObservation | undefined>;
+  /** Mark an observation stale, replaced by a newer one. */
+  markSuperseded(id: string, supersededBy: string): Promise<boolean>;
+  saveFeedback(observationId: string, useful: boolean): Promise<boolean>;
+  feedbackCounts(): Promise<
+    Map<string, { useful: number; notUseful: number }>
+  >;
 }
 
 export class InMemorySessionRepository implements SessionRepository {
   private readonly sessions = new Map<string, StoredSession>();
   private readonly observations: StoredObservation[] = [];
+  private readonly feedback: Array<{ observationId: string; useful: boolean }> =
+    [];
 
   async save(session: StoredSession): Promise<StoredSession> {
     this.sessions.set(session.id, session);
@@ -102,5 +111,38 @@ export class InMemorySessionRepository implements SessionRepository {
       }))
       .sort((a, b) => b.similarity - a.similarity)
       .slice(0, limit);
+  }
+
+  async getObservation(id: string): Promise<StoredObservation | undefined> {
+    return this.observations.find((o) => o.id === id);
+  }
+
+  async markSuperseded(id: string, supersededBy: string): Promise<boolean> {
+    const observation = this.observations.find((o) => o.id === id);
+    if (!observation) return false;
+    observation.supersededBy = supersededBy;
+    return true;
+  }
+
+  async saveFeedback(observationId: string, useful: boolean): Promise<boolean> {
+    if (!this.observations.some((o) => o.id === observationId)) return false;
+    this.feedback.push({ observationId, useful });
+    return true;
+  }
+
+  async feedbackCounts(): Promise<
+    Map<string, { useful: number; notUseful: number }>
+  > {
+    const counts = new Map<string, { useful: number; notUseful: number }>();
+    for (const entry of this.feedback) {
+      const current = counts.get(entry.observationId) ?? {
+        useful: 0,
+        notUseful: 0,
+      };
+      if (entry.useful) current.useful += 1;
+      else current.notUseful += 1;
+      counts.set(entry.observationId, current);
+    }
+    return counts;
   }
 }

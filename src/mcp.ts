@@ -14,6 +14,7 @@ import { stripEmbedding, type EngramService } from "./service.js";
  *   search_memory   mid-session: look something up
  *   save_memory     record a decision/fact worth keeping
  *   capture_session end of session: store + extract the whole session
+ *   mark_feedback   tell Engram a memory helped or misled
  *
  * stdout is the MCP protocol channel — all logging goes to stderr.
  */
@@ -92,11 +93,16 @@ export function createMcpServer(service: EngramService): McpServer {
           .describe("Standalone summary a future session can act on without this conversation"),
         tags: z.array(z.string()).max(8).optional(),
         confidence: z.number().min(0).max(1).optional(),
+        supersedesId: z
+          .string()
+          .optional()
+          .describe("Id of an older memory this one replaces (stale-memory handling)"),
       },
     },
-    async ({ projectName, type, title, summary, tags, confidence }) => {
+    async ({ projectName, type, title, summary, tags, confidence, supersedesId }) => {
       const result = await service.saveMemory({
         projectName,
+        supersedesId,
         observation: {
           type,
           title,
@@ -158,6 +164,23 @@ export function createMcpServer(service: EngramService): McpServer {
         duplicatesDropped: result.duplicatesDropped,
         crossSessionDuplicates: result.crossSessionDuplicates,
       });
+    },
+  );
+
+  server.registerTool(
+    "mark_feedback",
+    {
+      title: "Mark a memory useful or not",
+      description:
+        "After using a retrieved memory, report whether it helped. Useful memories rank higher later; misleading ones rank lower.",
+      inputSchema: {
+        observationId: z.string(),
+        useful: z.boolean(),
+      },
+    },
+    async ({ observationId, useful }) => {
+      const result = await service.feedback(observationId, useful);
+      return text(result.ok ? { ok: true } : { ok: false, error: "observation_not_found" });
     },
   );
 
