@@ -1,5 +1,7 @@
 import cors from "cors";
-import express, { type Express } from "express";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import express, { Router, type Express } from "express";
 import { z } from "zod";
 import { extractedObservationSchema } from "./domain/observation.js";
 import { sessionImportSchema } from "./domain/types.js";
@@ -25,8 +27,11 @@ export function createApp(
   const app = express();
   app.use(cors());
   app.use(express.json({ limit: "2mb" }));
+  // Routes live on a router mounted at / and /api: the dashboard calls
+  // /api/* (Vite proxy in dev, same origin in production).
+  const api = Router();
 
-  app.get("/health", (_req, res) => {
+  api.get("/health", (_req, res) => {
     res.json({ status: "ok", service: "engram-memory" });
   });
 
@@ -35,7 +40,7 @@ export function createApp(
    * The session lands as "captured"; extraction is a separate step so
    * a slow or failing LLM never blocks capture.
    */
-  app.post("/sessions/import", async (req, res) => {
+  api.post("/sessions/import", async (req, res) => {
     const parsed = sessionImportSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -55,7 +60,7 @@ export function createApp(
    * Extract observations from a captured session. Idempotent; on
    * extraction failure the session stays "captured" for retry.
    */
-  app.post("/sessions/:id/process", async (req, res) => {
+  api.post("/sessions/:id/process", async (req, res) => {
     try {
       const result = await service.processSession(req.params.id);
       if ("error" in result) {
@@ -84,7 +89,7 @@ export function createApp(
     }
   });
 
-  app.get("/sessions", async (_req, res) => {
+  api.get("/sessions", async (_req, res) => {
     const all = await sessions.list();
     res.json(
       all.map(({ transcript: _transcript, events, ...summary }) => ({
@@ -94,7 +99,7 @@ export function createApp(
     );
   });
 
-  app.get("/sessions/:id", async (req, res) => {
+  api.get("/sessions/:id", async (req, res) => {
     const session = await sessions.getById(req.params.id);
     if (!session) {
       res.status(404).json({ error: "session_not_found" });
@@ -103,7 +108,7 @@ export function createApp(
     res.json(session);
   });
 
-  app.get("/observations", async (req, res) => {
+  api.get("/observations", async (req, res) => {
     const { project, type } = req.query;
     const observations = await sessions.listObservations({
       projectName: typeof project === "string" ? project : undefined,
@@ -118,7 +123,7 @@ export function createApp(
     observation: extractedObservationSchema,
     supersedesId: z.string().optional(),
   });
-  app.post("/memories", async (req, res) => {
+  api.post("/memories", async (req, res) => {
     const parsed = saveMemorySchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: "invalid_memory" });
@@ -143,7 +148,7 @@ export function createApp(
   });
 
   /** Useful/not-useful feedback — nudges future ranking. */
-  app.post("/observations/:id/feedback", async (req, res) => {
+  api.post("/observations/:id/feedback", async (req, res) => {
     const useful = (req.body as { useful?: unknown })?.useful;
     if (typeof useful !== "boolean") {
       res.status(400).json({ error: "useful_boolean_required" });
@@ -166,7 +171,7 @@ export function createApp(
   });
 
   /** Semantic search over stored memories. */
-  app.post("/memories/search", async (req, res) => {
+  api.post("/memories/search", async (req, res) => {
     const parsed = searchBodySchema.safeParse(req.body);
     if (!parsed.success || !parsed.data.query.trim()) {
       res.status(400).json({ error: "query_required" });
@@ -194,7 +199,7 @@ export function createApp(
    * Context pack for a new session: ranked memories as compact
    * markdown within a token budget, ready to inject into a prompt.
    */
-  app.post("/context", async (req, res) => {
+  api.post("/context", async (req, res) => {
     const parsed = searchBodySchema.safeParse(req.body);
     if (!parsed.success || !parsed.data.query.trim()) {
       res.status(400).json({ error: "query_required" });
@@ -216,6 +221,23 @@ export function createApp(
       throw error;
     }
   });
+
+  app.use("/api", api);
+  app.use("/", api);
+
+  // Production: serve the built dashboard from the same process, so a
+  // single deployed URL gives recruiters the UI and the API.
+  const webDist = path.resolve(process.cwd(), "web/dist");
+  if (existsSync(path.join(webDist, "index.html"))) {
+    app.use(express.static(webDist));
+    app.get("*", (req, res, next) => {
+      if (req.path.startsWith("/api/")) {
+        next();
+        return;
+      }
+      res.sendFile(path.join(webDist, "index.html"));
+    });
+  }
 
   return app;
 }

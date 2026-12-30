@@ -1,6 +1,6 @@
 # Engram — Persistent Memory for Coding Agents
 
-> Status: **work in progress (Day 6).** Capture, LLM extraction, embeddings, semantic retrieval, context-pack injection, a React dashboard, an MCP server, a CLI, feedback ranking, stale-memory superseding, and a retrieval eval run and are tested; deploy is next, built in the open branch by branch.
+> Status: **work in progress (Day 7).** Capture, LLM extraction, embeddings, semantic retrieval, context-pack injection, a React dashboard, an MCP server, a CLI, feedback ranking, stale-memory superseding, and a retrieval eval run and are tested; deploy is packaged (Docker + Railway config, demo seed) and documented in `docs/DEPLOY.md`, built in the open branch by branch.
 
 Coding agents lose context between sessions. Decisions get re-explained, debugging discoveries disappear, and stale information misleads the next session. Engram captures what happened in a coding session, extracts the parts worth remembering, and injects the relevant memories into the next session.
 
@@ -90,3 +90,22 @@ npm run eval   # stub lexical baseline; EVAL_REAL=1 with keys for real embedding
 Fixed set: 12 memories, 12 queries. Stub baseline (30 Dec 2026): Recall@1 0.833,
 Recall@5 0.917, MRR 0.854, duplicate-skip rate 1.0, secret redaction OK.
 Weak queries need synonym understanding the lexical stub lacks — see `docs/DAY6.md`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  A[Coding session<br/>typed events] --> B[Redact secrets]
+  B --> C[LLM extraction<br/>Groq, schema-validated]
+  C --> D[(PostgreSQL + pgvector<br/>embeddings + metadata)]
+  D --> E[Semantic retrieval<br/>similarity + confidence<br/>+ recency + feedback]
+  E --> F[Context pack<br/>token-budgeted]
+  F --> G[New session / MCP tools<br/>get_context, search_memory]
+  G -->|save_memory, mark_feedback| D
+```
+
+## Deploy
+
+One Docker image serves dashboard + API; `SEED_DEMO=1` loads sample
+memories so the URL opens on a working demo. Railway steps and env
+vars in [`docs/DEPLOY.md`](docs/DEPLOY.md).
