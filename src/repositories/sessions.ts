@@ -1,19 +1,31 @@
+import type { StoredObservation } from "../domain/observation.js";
 import type { StoredSession } from "../domain/types.js";
 
 /**
  * Repository interface: the API depends on this, not on a database.
- * Day 1 ships the in-memory implementation so the capture loop can be
- * tested with zero setup; the Prisma/Postgres implementation replaces
- * it next without touching the routes.
+ * The in-memory implementation lets the full loop be tested with zero
+ * setup; the Prisma/Postgres implementation replaces it without
+ * touching the routes or domain code.
  */
 export interface SessionRepository {
   save(session: StoredSession): Promise<StoredSession>;
   list(): Promise<StoredSession[]>;
   getById(id: string): Promise<StoredSession | undefined>;
+  /** Flip a session to "processed" after extraction succeeds. */
+  markProcessed(id: string): Promise<StoredSession | undefined>;
+  saveObservations(
+    observations: StoredObservation[],
+  ): Promise<StoredObservation[]>;
+  listObservations(filter?: {
+    projectName?: string;
+    sessionId?: string;
+    type?: string;
+  }): Promise<StoredObservation[]>;
 }
 
 export class InMemorySessionRepository implements SessionRepository {
   private readonly sessions = new Map<string, StoredSession>();
+  private readonly observations: StoredObservation[] = [];
 
   async save(session: StoredSession): Promise<StoredSession> {
     this.sessions.set(session.id, session);
@@ -28,5 +40,34 @@ export class InMemorySessionRepository implements SessionRepository {
 
   async getById(id: string): Promise<StoredSession | undefined> {
     return this.sessions.get(id);
+  }
+
+  async markProcessed(id: string): Promise<StoredSession | undefined> {
+    const session = this.sessions.get(id);
+    if (!session) return undefined;
+    const updated = { ...session, status: "processed" as const };
+    this.sessions.set(id, updated);
+    return updated;
+  }
+
+  async saveObservations(
+    observations: StoredObservation[],
+  ): Promise<StoredObservation[]> {
+    this.observations.push(...observations);
+    return observations;
+  }
+
+  async listObservations(filter?: {
+    projectName?: string;
+    sessionId?: string;
+    type?: string;
+  }): Promise<StoredObservation[]> {
+    return this.observations.filter(
+      (observation) =>
+        (!filter?.projectName ||
+          observation.projectName === filter.projectName) &&
+        (!filter?.sessionId || observation.sessionId === filter.sessionId) &&
+        (!filter?.type || observation.type === filter.type),
+    );
   }
 }
