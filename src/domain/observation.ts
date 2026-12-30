@@ -28,6 +28,10 @@ export interface StoredObservation extends ExtractedObservation {
   projectName: string;
   /** Which extractor produced this: "groq" or "stub" (offline demo). */
   provider: string;
+  /** 384-dim embedding of title + summary + tags (Day 3). */
+  embedding?: number[];
+  /** Set when a newer memory replaces this one (stale-memory handling). */
+  supersededBy?: string;
   createdAt: string;
 }
 

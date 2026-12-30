@@ -44,6 +44,8 @@ model Session {
   project        Project       @relation(fields: [projectId], references: [id])
   source         String        @default("import") // import | cli | mcp | git
   status         SessionStatus @default(captured)
+  // Typed events as captured (already redacted).
+  events         Json     @default("[]")
   // Redacted transcript only — secrets are stripped before storage.
   transcript     String
   redactionCount Int           @default(0) @map("redaction_count")
@@ -65,10 +67,12 @@ model Observation {
   summary      String
   tags         String[]        @default([])
   confidence   Float           @default(0.5)
-  // Cohere embed-english-v3.0 dimension. Changing the embedding model
-  // means re-embedding every observation — that is a migration, not a
-  // config flip, so the dimension is pinned here deliberately.
-  embedding    Unsupported("vector(1024)")?
+  // Which extractor produced this: "groq" or "stub" (offline demo).
+  provider     String          @default("stub")
+  // Cohere embed-english-light-v3.0 dimension (384). Changing the
+  // embedding model means re-embedding every observation — that is a
+  // migration, not a config flip, so the dimension is pinned here.
+  embedding    Unsupported("vector(384)")?
   // Stale-memory handling: a newer observation supersedes an older one
   // instead of deleting it, so history stays auditable.
   supersededBy String?         @map("superseded_by")
